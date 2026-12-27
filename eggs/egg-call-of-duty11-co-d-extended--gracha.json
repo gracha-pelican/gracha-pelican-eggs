@@ -1,0 +1,276 @@
+{
+    "_comment": "DO NOT EDIT: FILE GENERATED AUTOMATICALLY BY PANEL",
+    "meta": {
+        "version": "PLCN_v3",
+        "update_url": null
+    },
+    "exported_at": "2026-12-27T16:29:08+00:00",
+    "name": "Call of Duty 1.1 (CoDExtended) - gracha",
+    "author": "custom@local",
+    "uuid": "585d5057-8b0f-4bfa-a8b5-248292753743",
+    "description": "Instalacja z de.dvotx.org/dump/cod1/ i basefiles/. Wymaga indeksow HTML katalogow oraz archiwum cod_lnxded i codextended.so.",
+    "icon": null,
+    "tags": [],
+    "features": [],
+    "docker_images": {
+        "Source / 32-bit Multiarch": "ghcr.io/parkervcp/games:source"
+    },
+    "file_denylist": [],
+    "startup_commands": {
+        "Default": "{{START_COMMAND}}"
+    },
+    "config": {
+        "files": "{}",
+        "startup": "{\n    \"done\": \"Sending heartbeat to codmaster.activision.com\"\n}\n",
+        "logs": "{}",
+        "stop": "quit"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\nset -Eeuo pipefail\nexport DEBIAN_FRONTEND=noninteractive\ndpkg --add-architecture i386\napt-get update\napt-get install -y --no-install-recommends ca-certificates wget python3 tar bzip2 xz-utils file libstdc++5:i386\nmkdir -p /mnt/server/main /mnt/server/libs\ncp -L /usr/lib/i386-linux-gnu/libstdc++.so.5* /mnt/server/libs/\npython3 - <<'PYINSTALL'\nimport os,re,urllib.request,urllib.parse,html,tarfile,zipfile,shutil,tempfile\nfrom html.parser import HTMLParser\nROOT='/mnt/server'\nBASE='https://de.dvotx.org/dump/cod1/'\nPK3=BASE+'basefiles/'\nclass Links(HTMLParser):\n def __init__(self): super().__init__();self.links=[]\n def handle_starttag(self,tag,attrs):\n  if tag=='a':\n   d=dict(attrs)\n   if 'href' in d:self.links.append(html.unescape(d['href']))\ndef listing(url):\n req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 PelicanInstaller'})\n with urllib.request.urlopen(req,timeout=35) as r:\n  data=r.read(3000000);typ=r.headers.get('Content-Type','')\n if 'html' not in typ.lower() and not data.lstrip().lower().startswith((b'<!doctype html',b'<html')):raise RuntimeError('Adres nie zwraca listy HTML: '+url)\n p=Links();p.feed(data.decode('utf-8','replace'))\n return {urllib.parse.unquote(urllib.parse.urlsplit(x).path).split('/')[-1]:urllib.parse.urljoin(url,x) for x in p.links if x and not x.startswith(('#','?')) and urllib.parse.urljoin(url,x).startswith(url)}\ndef download(url,dst):\n print('Pobieranie:',url,flush=True)\n req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 PelicanInstaller'})\n with urllib.request.urlopen(req,timeout=90) as r,open(dst+'.part','wb') as f:\n  typ=r.headers.get('Content-Type','').lower()\n  if 'text/html' in typ:raise RuntimeError('Zamiast pliku serwer zwrocil HTML: '+url)\n  shutil.copyfileobj(r,f)\n if os.path.getsize(dst+'.part')<1024:raise RuntimeError('Podejrzanie maly plik: '+url)\n os.replace(dst+'.part',dst)\ndef safe_extract(archive):\n with tarfile.open(archive,'r:*') as t:\n  for m in t.getmembers():\n   target=os.path.realpath(os.path.join(ROOT,m.name))\n   if not target.startswith(os.path.realpath(ROOT)+os.sep):raise RuntimeError('Niebezpieczna sciezka w archiwum')\n   if m.issym() or m.islnk():raise RuntimeError('Archiwum zawiera link symboliczny')\n  t.extractall(ROOT)\nprint('Sprawdzanie katalogu plikow serwera:',BASE,flush=True)\nfiles=listing(BASE)\narchives=[n for n in files if re.search(r'\\.(tar\\.bz2|tar\\.gz|tgz|tar\\.xz|tar|zip)$',n,re.I)]\npreferred=[n for n in archives if (re.search(r'cod.?lnxded.?1[.]1d',n,re.I) or re.search(r'cod.?extended',n,re.I)) and not re.search(r'1[.]5b',n,re.I)]\nif not preferred:\n raise RuntimeError('Nie znaleziono archiwum cod_lnxded / CoDExtended. Dostepne pliki: '+', '.join(sorted(files)))\nfor name in preferred:\n path=os.path.join('/tmp',os.path.basename(name))\n download(files[name],path)\n if tarfile.is_tarfile(path):safe_extract(path)\n elif zipfile.is_zipfile(path):\n  with zipfile.ZipFile(path) as z:\n   for entry in z.infolist():\n    dest=os.path.realpath(os.path.join(ROOT,entry.filename))\n    if not dest.startswith(os.path.realpath(ROOT)+os.sep):raise RuntimeError('Niebezpieczna sciezka ZIP')\n   z.extractall(ROOT)\n else:raise RuntimeError('Plik nie jest archiwum: '+name)\n os.remove(path)\n# Direct binary files may be hosted separately.\nfor name,url in files.items():\n if re.fullmatch(r'cod_lnxded(?:\\.1\\.1d)?|codextended\\.so',name,re.I):\n  download(url,os.path.join(ROOT,name))\n# Normalize files extracted into nested folders.\nfor wanted in ('cod_lnxded','codextended.so'):\n dest=os.path.join(ROOT,wanted)\n if not os.path.isfile(dest):\n  matches=[]\n  for folder,dirs,names in os.walk(ROOT):\n   if wanted in names:matches.append(os.path.join(folder,wanted))\n  if matches:shutil.copy2(matches[0],dest)\nif not os.path.isfile(os.path.join(ROOT,'cod_lnxded')):raise RuntimeError('Brak cod_lnxded po rozpakowaniu. Sprawdz zawartosc archiwum.')\nif not os.path.isfile(os.path.join(ROOT,'codextended.so')):raise RuntimeError('Brak codextended.so. Sprawdz nazwe pliku w katalogu zrodlowym.')\nos.chmod(os.path.join(ROOT,'cod_lnxded'),0o755)\nprint('Pobieranie PK3...',flush=True)\nlisted=listing(PK3)\nneeded=['localized_english_pak0.pk3','localized_english_pak1.pk3']+[f'pak{i}.pk3' for i in range(7)]\nmissing=[n for n in needed if n not in listed]\nif missing:raise RuntimeError('Brak wymaganych plikow w basefiles/: '+', '.join(missing)+'; dostepne: '+', '.join(sorted(listed)))\nfor name in needed:\n dest=os.path.join(ROOT,'main',name)\n if not os.path.isfile(dest) or os.path.getsize(dest)<1024:download(listed[name],dest)\nprint('Pobrano pliki serwera i PK3.',flush=True)\n# Install CoDaM archives into main/ (merge codam/ trees).\nimport io\nCODAM_ARCHIVES = [\n ('https://de.dvotx.org/dump/cod1/CoDaM/CoDaM_V1.31.zip', 'CoDaM.cfg', '___CoDaM__CoD1.1__.pk3'),\n ('https://de.dvotx.org/dump/cod1/CoDaM/CoDaM_HamGoodies_V1.35.zip', 'CoDaM_HamGoodies.cfg', '___CoDaM_HamGoodies__CoD1.1__.pk3'),\n]\nmain_dir=os.path.join(ROOT,'main')\nfor url,cfg,pk3 in CODAM_ARCHIVES:\n print('Instalacja CoDaM:',url,flush=True)\n req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 PelicanInstaller'})\n with urllib.request.urlopen(req,timeout=120) as response:\n  payload=response.read()\n with zipfile.ZipFile(io.BytesIO(payload)) as archive:\n  names=[n for n in archive.namelist() if not n.endswith('/')]\n  matched={cfg:False,pk3:False,'codam':False}\n  for entry in names:\n   normalized=entry.replace('\\\\','/').lstrip('/')\n   parts=normalized.split('/')\n   if '..' in parts:raise RuntimeError('Niebezpieczna sciezka CoDaM: '+entry)\n   if 'codam' in parts:\n    relative='/'.join(parts[parts.index('codam'):]);matched['codam']=True\n   elif parts[-1] in (cfg,pk3):\n    relative=parts[-1];matched[relative]=True\n   else:continue\n   target=os.path.realpath(os.path.join(main_dir,relative))\n   if not target.startswith(os.path.realpath(main_dir)+os.sep):raise RuntimeError('Niebezpieczna sciezka ZIP')\n   os.makedirs(os.path.dirname(target),exist_ok=True)\n   with archive.open(entry) as source,open(target,'wb') as dest:shutil.copyfileobj(source,dest)\n  if not all(matched.values()):raise RuntimeError('Brak wymaganych elementow CoDaM: '+str(matched))\nmodlist=os.path.join(main_dir,'codam','modlist.gsc')\nif not os.path.isfile(modlist):raise RuntimeError('Nie znaleziono codam/modlist.gsc')\nwith open(modlist,encoding='utf-8',errors='replace') as f:content=f.read()\nimport re\nentry='[[ register ]]( \"Hammer\\'s Goodies\", codam\\\\HamGoodies::main );'\npattern=r'(?m)^\\s*//\\s*(\\[\\[\\s*register\\s*\\]\\]\\s*\\(\\s*\"Hammer\\'s Goodies\"[^\\n]*HamGoodies::main[^\\n]*\\);?)'\nif re.search(pattern,content):\n content=re.sub(pattern,lambda m:m.group(1),content,count=1)\nelif not re.search(r'(?m)^[^/\\n]*Hammer\\'s Goodies[^\\n]*HamGoodies::main',content):\n marker=\"// Example from Hammer's Goodies -- REMOVE the // to activate\"\n if marker in content:content=content.replace(marker,marker+'\\n'+entry,1)\n else:content+='\\n'+entry+'\\n'\nwith open(modlist,'w',encoding='utf-8') as f:f.write(content)\nprint('CoDaM i HamGoodies zainstalowane, modlist.gsc aktywowany.',flush=True)\nPYINSTALL\n# Apply the curated server.cfg after archives have been extracted.\n# Game settings managed by Pelican variables are intentionally omitted.\nmkdir -p /mnt/server/main\ncat > /mnt/server/main/server.cfg <<'SERVERCFG'\n// Add server to xFire\nset gamename \"Call of Duty\"\n\n// Developer settings\nset developer \"0\"\nset developer_script \"0\" // printLn() print to console\n\n// Server information (visible public/getstatus)\nsets ^1Owner \"<Gracha>\"\nsets ^1Distro \"Pelican\"\nsets ^1Location \"^2Poland\"\n\n// Server options\nset sv_privatepassword \"\"\nset sv_privateclients \"0\"\nset sv_allowdownload \"0\"\nset sv_cheats \"0\"\n\nset g_log \"\" // logPrint() logfile (default games_mp.log)\nset g_logsync \"0\"\nset logfile \"0\" // \"1\" output console to console_mp_server.log file\n\nset sv_fps \"20\"\nset sv_allowanonymous \"0\"\nset sv_floodprotect \"1\"\nset g_inactivity \"0\"\n\n// Network options\nset sv_maxrate \"0\"\nset sv_maxping \"0\"\nset sv_minping \"0\"\n\n// Additional masterservers (up to sv_master5, sv_master1 default to Activision)\nset sv_master2 \"master.cod.pm\"\n\n// Game options (stock gametypes)\nset g_allowvote \"0\"\nset scr_allow_vote \"0\"\nset scr_drawfriend \"0\"\nset scr_forcerespawn \"0\"\nset scr_friendlyfire \"0\"\n\n// Deathmatch\nset scr_dm_scorelimit \"50\"\nset scr_dm_timelimit \"30\"\n\n// Team Deathmatch\nset scr_tdm_scorelimit \"100\"\nset scr_tdm_timelimit \"30\"\n\n// Behind Enemy Lines\nset scr_bel_scorelimit \"50\"\nset scr_bel_timelimit \"30\"\nset scr_bel_alivepointtime \"10\"\n\n// Retrieval\nset scr_re_scorelimit \"10\"\nset scr_re_timelimit \"0\"\nset scr_re_graceperiod \"15\"\nset scr_re_roundlength \"2.50\"\nset scr_re_roundlimit \"0\"\nset scr_re_showcarrier \"0\"\n\n// Search and Destroy\nset scr_sd_scorelimit \"10\"\nset scr_sd_timelimit \"0\"\nset scr_sd_graceperiod \"20\"\nset scr_sd_roundlength \"2.50\"\nset scr_sd_roundlimit \"0\"\n\n// Weapons\nset scr_allow_m1carbine \"1\"\nset scr_allow_m1garand \"1\"\nset scr_allow_enfield \"1\"\nset scr_allow_bar \"1\"\nset scr_allow_bren \"1\"\nset scr_allow_mp40 \"1\"\nset scr_allow_mp44 \"1\"\nset scr_allow_sten \"1\"\nset scr_allow_ppsh \"1\"\nset scr_allow_fg42 \"1\"\nset scr_allow_thompson \"1\"\nset scr_allow_panzerfaust \"1\"\nset scr_allow_springfield \"1\"\nset scr_allow_kar98ksniper \"1\"\nset scr_allow_nagantsniper \"1\"\nset scr_allow_kar98k \"1\"\nset scr_allow_nagant \"1\"\nset scr_allow_mg42 \"1\" // CoDaM setting\n\n// Execute CoDaM Configuration\nexec CoDaM.cfg\nexec CoDaM_HamGoodies.cfg\nexec CoDaM_MiscMod.cfg\nSERVERCFG\necho 'Instalacja zakonczona.'\n",
+            "container": "debian:bookworm-slim",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Autoryzacja CD key",
+            "description": "",
+            "env_variable": "x_authorize",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "in:0,1"
+            ],
+            "sort": 10
+        },
+        {
+            "name": "Czat martwych",
+            "description": "",
+            "env_variable": "x_deadchat",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "in:0,1"
+            ],
+            "sort": 11
+        },
+        {
+            "name": "Fast download",
+            "description": "",
+            "env_variable": "sv_fastDownload",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "in:0,1"
+            ],
+            "sort": 16
+        },
+        {
+            "name": "Has\u0142o RCON",
+            "description": "12 znakow, litery i cyfry. Wymaga nadania wartosci przez automatyzacje panelu/API.",
+            "env_variable": "RCON_PASSWORD",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": false,
+            "rules": [
+                "nullable",
+                "string",
+                "min:12",
+                "max:12",
+                "regex:/^[A-Za-z0-9]+$/"
+            ],
+            "sort": 8
+        },
+        {
+            "name": "Has\u0142o wej\u015bcia",
+            "description": "",
+            "env_variable": "SERVER_PASSWORD",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [],
+            "sort": 7
+        },
+        {
+            "name": "Ilo\u015b\u0107 slot\u00f3w",
+            "description": "Maksymalna liczba graczy na serwerze",
+            "env_variable": "MAX_PLAYERS",
+            "default_value": "32",
+            "user_viewable": true,
+            "user_editable": false,
+            "rules": [],
+            "sort": 5
+        },
+        {
+            "name": "Kolizja graczy",
+            "description": "",
+            "env_variable": "x_contents",
+            "default_value": "-1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "in:-1,32"
+            ],
+            "sort": 14
+        },
+        {
+            "name": "Mapa startowa",
+            "description": "Pierwsza mapa",
+            "env_variable": "DEFAULT_MAP",
+            "default_value": "mp_harbor",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "string",
+                "max:32"
+            ],
+            "sort": 4
+        },
+        {
+            "name": "Nazwa serwera",
+            "description": "",
+            "env_variable": "NAZWA_SERWERA",
+            "default_value": "Call of Duty 1.1 Server",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [],
+            "sort": 1
+        },
+        {
+            "name": "Plik konfiguracyjny",
+            "description": "Nazwa pliku .cfg w main/",
+            "env_variable": "SERVER_CFG",
+            "default_value": "server.cfg",
+            "user_viewable": true,
+            "user_editable": false,
+            "rules": [
+                "required",
+                "string",
+                "max:32"
+            ],
+            "sort": 18
+        },
+        {
+            "name": "Port gry",
+            "description": "",
+            "env_variable": "GAME_PORT",
+            "default_value": "{{SERVER_PORT}}",
+            "user_viewable": true,
+            "user_editable": false,
+            "rules": [],
+            "sort": 6
+        },
+        {
+            "name": "Powiadomienia pobierania",
+            "description": "",
+            "env_variable": "sv_downloadNotifications",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "in:0,1"
+            ],
+            "sort": 17
+        },
+        {
+            "name": "Pure server",
+            "description": "",
+            "env_variable": "SV_PURE",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "in:0,1"
+            ],
+            "sort": 9
+        },
+        {
+            "name": "Reset slide",
+            "description": "",
+            "env_variable": "g_resetSlide",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "in:0,1"
+            ],
+            "sort": 15
+        },
+        {
+            "name": "Ruch botow",
+            "description": "",
+            "env_variable": "x_nopbots",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "in:0,1"
+            ],
+            "sort": 13
+        },
+        {
+            "name": "Spectator noclip",
+            "description": "",
+            "env_variable": "x_spectator_noclip",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "in:0,1"
+            ],
+            "sort": 12
+        },
+        {
+            "name": "Startup Command",
+            "description": "",
+            "env_variable": "START_COMMAND",
+            "default_value": "LD_LIBRARY_PATH=/home/container/libs:$LD_LIBRARY_PATH LD_PRELOAD=/home/container/codextended.so ./cod_lnxded +set fs_homepath /home/container +set fs_basepath /home/container +set net_ip 0.0.0.0 +set net_port {{SERVER_PORT}} +set dedicated 2 +exec {{SERVER_CFG}} +set sv_hostname \"{{NAZWA_SERWERA}}\" +set sv_maxclients {{MAX_PLAYERS}} +set rconpassword \"{{RCON_PASSWORD}}\" +set g_password \"{{SERVER_PASSWORD}}\" +set x_deadchat {{x_deadchat}} +set x_nopbots {{x_nopbots}} +set x_spectator_noclip {{x_spectator_noclip}} +set x_authorize {{x_authorize}} +set x_contents {{x_contents}} +set sv_fastDownload {{sv_fastDownload}} +set sv_downloadNotifications {{sv_downloadNotifications}} +set g_resetSlide {{g_resetSlide}} +set g_gametype {{GAME_MODE}} +set scr_motd \"{{SERVER_MOTD}}\" +set sv_pure {{SV_PURE}} +map {{DEFAULT_MAP}}",
+            "user_viewable": false,
+            "user_editable": false,
+            "rules": [],
+            "sort": 19
+        },
+        {
+            "name": "Tryb gry",
+            "description": "",
+            "env_variable": "GAME_MODE",
+            "default_value": "sd",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "string",
+                "max:16"
+            ],
+            "sort": 3
+        },
+        {
+            "name": "Wiadomosc powitalna (MOTD)",
+            "description": "",
+            "env_variable": "SERVER_MOTD",
+            "default_value": "Welcome to Call of Duty 1.1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": [
+                "required",
+                "string",
+                "max:255"
+            ],
+            "sort": 2
+        }
+    ]
+}
