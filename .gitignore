@@ -1,0 +1,4 @@
+# Bezpieczne domyślne ustawienia
+*.env
+.env*
+secrets/
